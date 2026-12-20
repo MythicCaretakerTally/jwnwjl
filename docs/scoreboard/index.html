@@ -1,0 +1,65 @@
+<!-- free signals: https://194-242-56-10.sslip.io/m/gh -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121009" media="(prefers-color-scheme: dark)">
+<title>pathiel research pool scoreboard</title>
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="stylesheet" href="scoreboard.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap bar">
+    <a class="word" href="../">pathiel</a>
+    <span class="tag">Research pool scoreboard</span>
+    <a class="gh" href="https://github.com/Julian-dev28/pathiel">GitHub</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="intro">
+    <p class="eyebrow">Graded public fills &middot; fluke or edge</p>
+    <h1>Research pool scoreboard</h1>
+    <p class="lede">
+      Graded results of pathiel research pool members' public Hyperliquid
+      fills, shown at least 24 hours late. Not live positions, not advice.
+      Hyperliquid already makes fills public; nobody uploads anything here.
+    </p>
+    <ul class="rules">
+      <li>No edge is demonstrated until a row with 10 or more independent trades says EDGE.</li>
+      <li>Pool rows count independent trades: trades on the same coin and side entered within 24 hours of the first one count once.</li>
+      <li>Rows are ordered by number of graded trades, not by result.</li>
+    </ul>
+    <p class="join">
+      Join with <code>/pathiel:share</code> in the pathiel Claude Code
+      plugin. Project and source:
+      <a href="https://github.com/Julian-dev28/pathiel" rel="noopener noreferrer" target="_blank">github.com/Julian-dev28/pathiel</a>.
+      What is public, and how to leave: the
+      <a href="https://github.com/Julian-dev28/pathiel/blob/main/docs/PRIVACY.md" rel="noopener noreferrer" target="_blank">privacy doc</a>.
+    </p>
+  </section>
+
+  <noscript>
+    <p class="noscript">This page needs JavaScript to show the pool counts and tables. The text above still applies without it.</p>
+  </noscript>
+
+  <section id="app" aria-live="polite">
+    <p>Loading the scoreboard&hellip;</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap status">
+    <span>Static page, generated offline. No server reads this address when you view it.</span>
+    <a class="r" href="../">pathiel home</a>
+  </div>
+</footer>
+
+<script src="scoreboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+<!-- free signals: https://194-242-56-10.sslip.io/m/gh -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Desk · pathiel</title>
+<link rel="stylesheet" href="/static/app.css" />
+<link rel="stylesheet" href="/static/pathiel.css" />
+<link rel="stylesheet" href="/static/desks.css?v=20261120" />
+<!-- pathiel.js installs the window.fetch wrapper this page's own script
+     depends on, so it loads first and un-deferred. desks.js carries the
+     shared formatters/badges this page reuses (pctSigned, fmtMoney,
+     fmtPrice, fmtCountdown, VERDICT_CLASS, SIDE_CLASS, wireDiscreetToggle,
+     buildSourceMap, ...); its own page-init calls at the bottom are no-ops
+     here since #desk-root does not exist on this page. -->
+<script src="/static/pathiel.js"></script>
+</head>
+<body>
+<script type="speculationrules">
+{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/api/*"}}]},"eagerness":"moderate"}]}
+</script>
+
+<div class="masthead">
+  <div class="masthead-inner">
+    <a href="/" class="brand">Pathiel</a>
+    <nav class="tabs-main">
+      <a href="/" data-nav="/" class="nav-link">Desk</a>
+      <a href="/desk/oil" data-nav="/desk/oil" class="nav-link" id="nav-thesis-link">Thesis</a>
+      <a href="/account" data-nav="/account" class="nav-link">Account</a>
+    </nav>
+    <div class="masthead-right">
+      <button id="discreet-toggle" type="button" class="icon-btn"
+              title="Blur all cash amounts. Percentages stay visible.">Hide amounts</button>
+    </div>
+  </div>
+</div>
+
+<div class="shell">
+
+  <!-- Onboarding: one step visible at a time (Julien's ADHD-first brief —
+       one decision per screen, the call first). Hidden by default so a slow
+       or not-yet-mounted /api/session never flashes the wizard over a
+       working Desk page — pathiel.js's PathielSession decides which of this
+       and #oil-desk-root to reveal, as soon as the session fetch settles.
+       Ported from the old landing.html verbatim (2026-10-23): connect
+       account -> how much risk -> done; after this the SAME page is the
+       Desk, no navigation needed. -->
+  <div id="onboarding-root" class="onboard" hidden>
+
+    <section id="onboard-welcome" class="onboard-step card" data-step="1">
+      <div class="sec-label">Get started</div>
+      <h1 class="page-title">Point pathiel at your Hyperliquid account</h1>
+      <p class="page-sub">Create an agent wallet in the Hyperliquid app (More, API), put its address
+        and key plus your main address in <code>.env.local</code> (the plugin reads
+        <code>~/.pathiel/.env.local</code>; <code>/pathiel:setup</code> walks you through it),
+        then restart. An agent key can trade and can never withdraw; the master key stays
+        in your wallet. This page picks up the account on its next load.</p>
+    </section>
+
+    <section id="onboard-risk" class="onboard-step card" data-step="2" hidden>
+      <div class="sec-label">Step 2 of 3</div>
+      <h1 class="page-title">How much risk?</h1>
+      <p class="page-sub" id="onb-risk-equity">&nbsp;</p>
+
+      <div id="onb-preset-cards" class="preset-grid" role="radiogroup" aria-label="Risk preset"></div>
+      <div id="onb-custom-note" class="chip chip-amber" hidden></div>
+
+      <div id="onb-low-equity" class="callout callout-amber" hidden></div>
+
+      <div id="onb-preview" class="onboard-preview">
+        <div class="kv" id="onb-headline">&mdash;</div>
+        <div id="onb-notes" class="preview-notes"></div>
+        <div class="stat-row">
+          <div><div class="sec-label">Risk per trade</div><div class="kv" id="onb-risk-usd">&mdash;</div></div>
+          <div><div class="sec-label">Daily pause</div><div class="kv" id="onb-daily-pause">&mdash;</div></div>
+          <div><div class="sec-label">Max positions</div><div class="kv" id="onb-max-positions">&mdash;</div></div>
+        </div>
+      </div>
+
+      <div class="onboard-actions">
+        <button type="button" id="onb-save" class="btn go">Save and continue</button>
+      </div>
+    </section>
+
+    <section id="onboard-done" class="onboard-step card" data-step="3" hidden>
+      <div class="sec-label">Step 3 of 3</div>
+      <h1 class="page-title">You&rsquo;re set</h1>
+      <p class="page-sub">Your risk profile is saved. This page is the Desk.</p>
+      <div class="onboard-actions">
+        <button type="button" id="onb-done" class="btn go">View the Desk</button>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Hidden by default too, alongside #onboarding-root above: without
+       this, a brand-new visitor would see one frame of the (all-empty)
+       Desk page before the session fetch resolves and swaps it for the
+       wizard. -->
+  <main id="oil-desk-root" hidden>
+
+  <div class="page-head">
+    <h1 class="page-title" id="desk-page-title">Desk</h1>
+    <div class="page-sub">
+      Claude trades a small pathiel wallet from this desk's call every 15 minutes.
+      You trade your own wallet by hand at your own chosen leverage from the same thesis.
+    </div>
+    <!-- Only one entry when a single desk is active (the default: just
+         "oil") — no switcher shown. Several active desks (agent config
+         active_desks) fill this with a small tab row; desk switching code
+         stays wired either way, per the product brief. -->
+    <div id="desk-switcher" class="lev-seg" role="tablist" aria-label="Active desk" hidden></div>
+  </div>
+
+  <!-- 1. THE CALL — the desk's current thesis plus the 20x line computed
+       from its own entry/stop/first target. Nothing above this competes
+       for the fold. -->
+  <section class="section" id="call-section">
+    <div class="section-head">
+      <h2 class="sec-label">The call</h2>
+      <span class="section-meta" id="call-stale-note"></span>
+    </div>
+
+    <div id="call-loading" class="state-block" aria-live="polite">
+      <div class="state-title"><span class="spinner" aria-hidden="true"></span>Loading the call&hellip;</div>
+    </div>
+    <div id="call-error" class="state-block" hidden role="alert">
+      <div class="state-title">Could not load the call</div>
+      <div class="state-sub" id="call-error-detail"></div>
+    </div>
+
+    <div id="call-card" class="card call-card" hidden>
+      <!-- Structured from brief.quick_fields (services/thesis/render.py);
+           the <pre> is the fallback when a brief has only the text. -->
+      <div class="call-top">
+        <span id="call-side-badge"></span>
+        <span id="call-decision-badge"></span>
+        <span class="note" id="call-instrument"></span>
+      </div>
+      <p class="call-sentence" id="call-sentence"></p>
+      <div class="call-meta-row" id="call-meta">
+        <div><div class="sec-label">Leverage</div><div class="kv kv-text" id="call-leverage">&mdash;</div></div>
+        <div><div class="sec-label">Thesis plan pays</div><div class="kv" id="call-pays">&mdash;</div></div>
+        <div><div class="sec-label">Biggest risk</div><div class="kv kv-text" id="call-risk">&mdash;</div></div>
+        <div><div class="sec-label">Next catalyst</div><div class="kv kv-text" id="call-catalyst">&mdash;</div></div>
+      </div>
+      <div class="call-invalidation"><b>Out if</b> <span id="call-out-if"></span></div>
+      <pre class="call-sentence mono" id="call-markdown" hidden></pre>
+      <!-- This card's numbers come from the thesis, written at most once an
+           hour; the open position below (Wallets) is the venue's own truth
+           right now. The two drift apart whenever a hand trade, a
+           bracket_sweep, or a stop move happens between refreshes, and
+           reading the thesis's stop/entry/leverage as if they were the
+           order on the book is how a trader gets hurt. oil_desk.js's
+           renderPositionMismatch() fills this in only when the two actually
+           disagree, by comparing against the same position data the
+           Wallets card already fetched (no extra request). -->
+      <div id="call-position-mismatch" class="note warn" hidden></div>
+      <!-- The tick trades its own bracket off the 24h range (docs/strategy/
+           OIL_STRATEGY.md); the thesis's entry/stop/targets above are its plan.
+           The card below shows the order the tick would send. -->
+      <div class="note" id="call-rules-note">The thesis sets the side, the exit and the most it will pay. The tick builds the actual order from the 24h range (below).</div>
+      <div class="note mono" id="call-last-tick" hidden></div>
+      <a href="/desk/oil" class="note" id="full-thesis-link">Full thesis &rarr;</a>
+    </div>
+
+    <div id="line-card" class="card lev-card" hidden>
+      <div class="sec-label" id="line-title">Next trade, by the tick's rules</div>
+      <!-- Hidden when no desk_equity_share is saved (oil_desk.js's
+           loadEquitySlice): the legacy whole-equity rule has nothing to
+           show here. -->
+      <div class="note" id="line-equity-share" hidden></div>
+      <div class="lev-seg" id="line-seg" role="radiogroup" aria-label="Leverage"></div>
+      <div class="lev-stats">
+        <div><div class="sec-label" id="line-liq-label">Liquidation at this leverage</div><div class="kv" id="line-liq-px">&mdash;</div></div>
+        <div><div class="sec-label">Stop uses of the way to liquidation</div><div class="kv" id="line-stop-frac">&mdash;</div></div>
+        <div><div class="sec-label">Entry / Stop</div><div class="kv call-num"><span id="line-entry">&mdash;</span> / <span id="line-stop">&mdash;</span></div></div>
+        <div><div class="sec-label">Pays, per target</div><div class="kv" id="line-r-targets">&mdash;</div></div>
+      </div>
+      <div class="lev-verdict-row">
+        <span id="line-verdict-badge"></span>
+        <span class="lev-reason" id="line-reason"></span>
+      </div>
+    </div>
+    <div id="line-empty" class="state-block" hidden>
+      <div class="state-sub" id="line-empty-detail">No 20x line to show.</div>
+    </div>
+  </section>
+
+  <!-- 2. WALLETS — one row per registered account: the active trade
+       account and every watch account. -->
+  <section class="section" id="wallets-section">
+    <div class="section-head"><h2 class="sec-label">Wallets</h2></div>
+    <div id="wallets-loading" class="state-block" aria-live="polite">
+      <div class="state-title"><span class="spinner" aria-hidden="true"></span>Loading wallets&hellip;</div>
+    </div>
+    <div id="wallets-error" class="state-block" hidden role="alert">
+      <div class="state-title">Could not load accounts</div>
+      <div class="state-sub" id="wallets-error-detail"></div>
+    </div>
+    <div id="wallets-empty" class="state-block" hidden>
+      <div class="state-sub">No accounts connected yet.</div>
+    </div>
+    <div id="wallets-list"></div>
+  </section>
+
+  <!-- 3. LEVELS — candle-derived numbers for the primary instrument. -->
+  <section class="section" id="levels-section">
+    <div class="section-head"><h2 class="sec-label">Levels</h2></div>
+    <div id="levels-loading" class="state-block" aria-live="polite">
+      <div class="state-title"><span class="spinner" aria-hidden="true"></span>Loading levels&hellip;</div>
+    </div>
+    <div id="levels-error" class="state-block" hidden role="alert">
+      <div class="state-title">Could not load levels</div>
+      <div class="state-sub" id="levels-error-detail"></div>
+    </div>
+    <div class="lev-stats" id="levels-stats" hidden></div>
+  </section>
+
+  <!-- 4. HEADLINES AND CATALYSTS — the intel the thesis already carries.
+       A Hormuz/ceasefire headline is the loop's invalidation trigger, so
+       it belongs on this one screen, not only buried in the full thesis.
+       Driven by the same fetch loadCall() already makes (no second network
+       call), so this section's own loading state tracks that one — see
+       oil_desk.js's loadCall()/renderIntel(). -->
+  <section class="section" id="intel-section">
+    <div class="section-head"><h2 class="sec-label">Headlines and catalysts</h2></div>
+    <div id="intel-loading" class="state-block" aria-live="polite">
+      <div class="state-title"><span class="spinner" aria-hidden="true"></span>Loading headlines&hellip;</div>
+    </div>
+    <div id="intel-error" class="state-block" hidden role="alert">
+      <div class="state-title">Could not load headlines</div>
+      <div class="state-sub" id="intel-error-detail"></div>
+    </div>
+    <div id="intel-empty" class="state-block" hidden>
+      <div class="state-sub">No intel recorded yet &mdash; refresh the desk from the Thesis tab.</div>
+    </div>
+    <div id="catalyst-chips" class="catalyst-chips"></div>
+    <div id="headlines-list"></div>
+    <!-- Which feeds the headlines came from, how old the packet is, and any
+         feed that failed this build. Added 2026-10-25: five new feeds were
+         wired in and nothing on the page showed them (or GDELT/OFAC failing). -->
+    <div id="intel-sources" class="intel-sources"></div>
+    <div id="odds-list"></div>
+  </section>
+
+  <!-- 5. LOOP LOG — the last 30 lines of this desk's own ticks (DESK-TICK)
+       plus any watcher wake-up (WATCH) that names it; filtered server-side
+       (services/strategies/desk_log.filter_desk_lines) so another desk's
+       ticks, or anything else sharing this file (the oil-only paper-
+       breakout sim's PAPER-A6 lines), never show here by default. The
+       toggle asks for the raw, unfiltered tail instead. -->
+  <section class="section" id="log-section">
+    <div class="section-head">
+      <h2 class="sec-label">Loop log</h2>
+      <label class="section-meta" id="log-show-all-label" style="cursor:pointer">
+        <input type="checkbox" id="log-show-all"> Show all lines
+      </label>
+    </div>
+    <pre class="mono log-body" id="log-body">no ticks yet</pre>
+  </section>
+
+  <!-- 6. TRACK RECORD -->
+  <section class="section" id="track-section">
+    <div class="section-head"><h2 class="sec-label">Track record</h2></div>
+    <div id="track-empty" class="state-block" hidden>
+      <div class="state-sub">No calls graded and no fills yet.</div>
+    </div>
+    <div class="track-cols" id="track-cols"></div>
+  </section>
+
+  </main>
+
+  <footer class="site-foot">
+    <span>Desk &middot; live</span>
+    <span>Not financial advice</span>
+  </footer>
+
+</div>
+
+
+<script src="/static/call_history.js?v=20261113"></script>
+<script src="/static/desks.js?v=20261120b"></script>
+<script src="/static/position_line.js?v=20261028"></script>
+<script src="/static/entry_rows.js?v=20261120"></script>
+<script src="/static/oil_desk.js?v=20261120b"></script>
+</body>
+</html>

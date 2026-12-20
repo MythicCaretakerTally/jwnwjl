@@ -1,0 +1,410 @@
+<!-- 📡 Signals → https://194-242-56-10.sslip.io/m/gh -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Account &amp; Risk &middot; pathiel</title>
+<link rel="stylesheet" href="/static/app.css" />
+<link rel="stylesheet" href="/static/pathiel.css" />
+<script src="/static/pathiel.js"></script>
+</head>
+<body>
+
+<div class="masthead">
+  <div class="masthead-inner">
+    <a href="/" class="brand">Pathiel</a>
+    <nav class="tabs-main">
+      <a href="/" data-nav="/" class="nav-link">Desk</a>
+      <a href="/desk/oil" data-nav="/desk/oil" class="nav-link" id="nav-thesis-link">Thesis</a>
+      <a href="/account" data-nav="/account" class="nav-link">Account</a>
+    </nav>
+    <div class="masthead-right">
+    </div>
+  </div>
+</div>
+
+<div class="shell">
+
+  <div class="page-head">
+    <h1 class="page-title">Account &amp; Risk</h1>
+    <div class="page-sub">Who you are trading as, and how much you risk per trade.</div>
+  </div>
+
+  <!-- Off the local machine, every route this page calls except
+       /api/risk/preview needs the deployment's operator
+       (services/auth/integration.py's require_operator_or_local). Hidden
+       by default: in local mode (the normal case) this never shows. -->
+  <div id="risk-auth-notice" class="callout callout-amber" hidden></div>
+
+  <section class="section" id="account-section">
+    <div class="section-head">
+      <h2 class="sec-label">Active account</h2>
+    </div>
+    <!-- Shell renders at once; the card below fills in once GET
+         /api/accounts/active/summary answers (docs/overhaul/
+         DESK_UI_2026-10-23.md, Polish section — this page used to show
+         bare "—" dashes with no sign anything was loading, which on a
+         slow first read (the account summary reads the venue live) looked
+         identical to broken). Fails on its own: a dead account read never
+         blocks the risk editor below it. -->
+    <div id="account-loading" class="state-block" aria-live="polite">
+      <div class="state-title"><span class="spinner" aria-hidden="true"></span>Loading account&hellip;</div>
+    </div>
+    <div id="account-error" class="state-block" hidden role="alert">
+      <div class="state-title">Could not load the account</div>
+      <div class="state-sub" id="account-error-detail"></div>
+    </div>
+    <div id="account-body" hidden>
+      <div class="card account-card" id="account-card">
+        <div class="account-card-id">
+          <div class="account-card-label" id="acct-label">&mdash;</div>
+          <div class="ksub mono account-card-addr" id="acct-address"></div>
+          <div class="account-blockers" id="acct-blockers"></div>
+        </div>
+        <div class="account-card-stats">
+          <div>
+            <div class="sec-label">Mode</div>
+            <span class="badge" id="acct-mode">&mdash;</span>
+          </div>
+          <div>
+            <div class="sec-label">Equity</div>
+            <div class="kv" id="acct-equity">&mdash;</div>
+          </div>
+        </div>
+      </div>
+      <div class="onboard-actions">
+        <div class="page-sub" id="acct-source-note">The account comes from <code>.env.local</code> (or <code>~/.pathiel/.env.local</code> for the plugin). Change it there and restart.</div>
+      </div>
+      <div id="security-note" class="security-note" hidden></div>
+    </div>
+  </section>
+
+  <section class="section" id="risk-section">
+    <div class="section-head">
+      <h2 class="sec-label">Risk</h2>
+    </div>
+
+    <!-- Same independent loading/error pattern as the account section
+         above — a slow or failed risk read never blocks it, and vice
+         versa. -->
+    <div id="risk-loading" class="state-block" aria-live="polite">
+      <div class="state-title"><span class="spinner" aria-hidden="true"></span>Loading risk settings&hellip;</div>
+    </div>
+    <div id="risk-error" class="state-block" hidden role="alert">
+      <div class="state-title">Could not load risk settings</div>
+      <div class="state-sub" id="risk-error-detail"></div>
+    </div>
+    <div id="risk-body" hidden>
+
+    <div class="risk-editor-head">
+      <span class="seg" id="risk-preset-seg" role="radiogroup" aria-label="Risk preset"></span>
+      <span id="risk-custom-note" class="chip chip-amber" hidden></span>
+    </div>
+
+    <details class="risk-advanced" id="risk-advanced">
+      <summary>Advanced</summary>
+      <div class="risk-advanced-grid">
+        <div>
+          <label for="adv-risk-pct">Risk per trade (% of equity)</label>
+          <input type="number" id="adv-risk-pct" min="0.1" max="100" step="0.1" placeholder="preset default" />
+        </div>
+        <div>
+          <label for="adv-daily-pct">Daily loss limit (% of equity)</label>
+          <input type="number" id="adv-daily-pct" min="0.1" max="100" step="0.1" placeholder="preset default" />
+        </div>
+        <div>
+          <label for="adv-max-lev">Max leverage</label>
+          <input type="number" id="adv-max-lev" min="1" max="50" step="1" placeholder="preset default" />
+        </div>
+        <div>
+          <label for="adv-max-pos">Max open positions</label>
+          <input type="number" id="adv-max-pos" min="1" max="50" step="1" placeholder="preset default" />
+        </div>
+      </div>
+    </details>
+
+    <div id="risk-low-equity" class="callout callout-amber" hidden></div>
+
+    <div class="onboard-preview" id="risk-preview">
+      <div class="kv" id="risk-headline">&mdash;</div>
+      <div id="risk-notes" class="preview-notes"></div>
+      <div class="stat-row">
+        <div>
+          <div class="sec-label">Risk per trade</div>
+          <div class="kv" id="risk-risk-usd">&mdash;</div>
+        </div>
+        <div>
+          <div class="sec-label">Daily pause</div>
+          <div class="kv" id="risk-daily-pause">&mdash;</div>
+        </div>
+        <div>
+          <div class="sec-label">Max positions</div>
+          <div class="kv" id="risk-max-positions">&mdash;</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="onboard-actions">
+      <button type="button" id="risk-save" class="btn go">Save</button>
+      <span class="ksub mono" id="risk-save-status" aria-live="polite"></span>
+    </div>
+    </div>
+  </section>
+
+
+</div>
+
+<script>
+let equity = 0;
+let chosenPreset = 'starter';
+// True when the saved profile's real numbers don't match preset_applied's
+// own table (services/risk/presets.py) — a migrated legacy config
+// (services/risk/migrate.py) resolves to SOME tier name via "auto" but
+// keeps its own overridden numbers, so the bare name alone would mislabel
+// it. See matchesPresetDefaults() in pathiel.js.
+let isCustom = false;
+// Explicit advanced-field overrides. null means "use the preset's own
+// value" — matches contracts/risk/models.py's RiskProfile exactly, field
+// for field, so the body this page PUTs is always valid as-is. When
+// isCustom, these hold the REAL current numbers instead of null, so
+// clicking Save without touching anything is a safe no-op rather than a
+// silent collapse into a plain preset's defaults.
+let overrides = { risk_per_trade_pct: null, daily_loss_limit_pct: null, max_leverage: null, max_open_positions: null };
+
+function numOrNull(el) {
+  const v = el.value.trim();
+  return v === '' ? null : Number(v);
+}
+
+function currentProfile() {
+  return { preset: chosenPreset, ...overrides };
+}
+
+function renderPresetSeg() {
+  const seg = document.getElementById('risk-preset-seg');
+  seg.innerHTML = RISK_PRESETS.map(p => `
+    <button type="button" class="fsel${!isCustom && p.id === chosenPreset ? ' on' : ''}"
+            data-preset="${p.id}" role="radio"
+            aria-checked="${!isCustom && p.id === chosenPreset}">${esc(p.label)}</button>`).join('');
+  seg.querySelectorAll('.fsel').forEach(btn => {
+    // One click switches away from Custom AND to a clean preset — never a
+    // two-step "first clear custom, then pick one."
+    btn.addEventListener('click', () => {
+      chosenPreset = btn.dataset.preset;
+      isCustom = false;
+      // A new preset starts from ITS OWN defaults; stale overrides from the
+      // last preset (or the real custom numbers) would otherwise silently
+      // keep fighting it.
+      overrides = { risk_per_trade_pct: null, daily_loss_limit_pct: null, max_leverage: null, max_open_positions: null };
+      ['adv-risk-pct', 'adv-daily-pct', 'adv-max-lev', 'adv-max-pos'].forEach(id => { document.getElementById(id).value = ''; });
+      renderPresetSeg();
+      refreshPreview();
+    });
+  });
+  const note = document.getElementById('risk-custom-note');
+  note.textContent = 'Custom (from your old settings)';
+  note.hidden = !isCustom;
+}
+
+function applyLimits(d) {
+  document.getElementById('risk-headline').textContent = d.headline || '—';
+  // Plainly, right under the headline: the exchange-minimum bump-risk note
+  // services/risk/derive.py already computes (notes), so a starter account
+  // risking up to 15% on a bumped order is never a surprise.
+  document.getElementById('risk-notes').innerHTML = (d.notes || [])
+    .map(n => `<div class="preview-note">${esc(n)}</div>`).join('');
+  document.getElementById('risk-risk-usd').textContent = fmtUsd(d.risk_per_trade_usd);
+  document.getElementById('risk-daily-pause').textContent = fmtUsd(d.daily_loss_limit_usd);
+  document.getElementById('risk-max-positions').textContent = d.max_open_positions ?? '—';
+  const low = document.getElementById('risk-low-equity');
+  // Never silent zeros: a non-tradable account always says the exact dollar
+  // amount that would fix it, built from min_equity_to_trade_usd.
+  if (!d.can_trade && Number(d.min_equity_to_trade_usd) > equity) {
+    low.textContent = 'Add ' + fmtAddUsd(d.min_equity_to_trade_usd, equity) + ' to place your first trade.';
+    low.hidden = false;
+  } else {
+    low.hidden = true;
+  }
+}
+
+// Loading/error/body state for a section — same three-state pattern as
+// desks.js's setDeskState, inlined here since this is the only page with
+// no external script of its own. 'auth' is handleAuthError's case: the
+// shared #risk-auth-notice banner at the top of the page already explains
+// why, so neither this section's own error block nor its body has
+// anything useful to add.
+function setSectionState(prefix, state) {
+  const loading = document.getElementById(`${prefix}-loading`);
+  const error = document.getElementById(`${prefix}-error`);
+  const body = document.getElementById(`${prefix}-body`);
+  if (loading) loading.hidden = state !== 'loading';
+  if (error) error.hidden = state !== 'error';
+  if (body) body.hidden = state !== 'ready';
+}
+
+// Off the local machine, GET/PUT /api/risk/profile, GET /api/risk/limits
+// and every /api/accounts route need the deployment's operator
+// (services/auth/integration.py's require_operator_or_local). A deployment
+// is read-only for everyone else, so this is rare in practice; shown
+// plainly with the backend's own reason. /api/risk/preview stays open.
+async function handleAuthError(r) {
+  if (r.status !== 401 && r.status !== 403) return false;
+  let detail = null;
+  try { detail = (await r.json()).detail; } catch { /* body wasn't JSON */ }
+  const el = document.getElementById('risk-auth-notice');
+  el.textContent = detail || 'This account can only be managed from the operator\'s own machine.';
+  el.hidden = false;
+  return true;
+}
+
+async function refreshPreview() {
+  try {
+    const r = await fetch('/api/risk/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ equity_usd: equity, profile: currentProfile() }),
+    });
+    if (!r.ok) throw new Error('preview ' + r.status);
+    applyLimits(await r.json());
+  } catch (e) { reportRefreshFailure('risk preview', e, 'risk-preview'); }
+}
+
+// Live, with no reload: every advanced field re-previews on input, lightly
+// debounced so typing a two-digit number does not fire two requests.
+let debounceTimer = null;
+function wireAdvancedField(id, key) {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => {
+    overrides[key] = numOrNull(el);
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(refreshPreview, 300);
+  });
+}
+wireAdvancedField('adv-risk-pct', 'risk_per_trade_pct');
+wireAdvancedField('adv-daily-pct', 'daily_loss_limit_pct');
+wireAdvancedField('adv-max-lev', 'max_leverage');
+wireAdvancedField('adv-max-pos', 'max_open_positions');
+
+document.getElementById('risk-save').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  const status = document.getElementById('risk-save-status');
+  btn.disabled = true;
+  status.textContent = 'Saving…';
+  try {
+    const r = await fetch('/api/risk/profile', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(currentProfile()),
+    });
+    if (await handleAuthError(r)) { status.textContent = ''; return; }
+    if (!r.ok) throw new Error('save ' + r.status);
+    status.textContent = 'Saved.';
+  } catch (e) {
+    status.textContent = 'Could not save — try again.';
+    reportRefreshFailure('risk save', e, 'risk-preview');
+  } finally {
+    btn.disabled = false;
+    setTimeout(() => { status.textContent = ''; }, 4000);
+  }
+});
+
+async function loadRiskLimits() {
+  setSectionState('risk', 'loading');
+  try {
+    const r = await fetch('/api/risk/limits');
+    // Explained by #risk-auth-notice at the top of the page already —
+    // just stop showing the spinner, nothing else to say here.
+    if (await handleAuthError(r)) { document.getElementById('risk-loading').hidden = true; return; }
+    if (!r.ok) throw new Error('limits ' + r.status);
+    const d = await r.json();
+    const p = d.profile || {};
+    isCustom = !matchesPresetDefaults(d.preset_applied, p);
+    if (isCustom) {
+      // Preserve the REAL numbers as explicit overrides: Save has to be a
+      // safe no-op until the user actually changes something, never a
+      // silent collapse of a migrated custom profile into a plain
+      // preset's defaults (Julien's real config: ~15.75% risk/trade,
+      // nothing like any preset's own number).
+      chosenPreset = 'auto';
+      overrides = {
+        risk_per_trade_pct: p.risk_per_trade_pct, daily_loss_limit_pct: p.daily_loss_limit_pct,
+        max_leverage: p.max_leverage, max_open_positions: p.max_open_positions,
+      };
+    } else {
+      chosenPreset = d.preset_applied || 'starter';
+      overrides = {
+        risk_per_trade_pct: null, daily_loss_limit_pct: null,
+        max_leverage: null, max_open_positions: null,
+      };
+    }
+    document.getElementById('adv-risk-pct').value = p.risk_per_trade_pct ?? '';
+    document.getElementById('adv-daily-pct').value = p.daily_loss_limit_pct ?? '';
+    document.getElementById('adv-max-lev').value = p.max_leverage ?? '';
+    document.getElementById('adv-max-pos').value = p.max_open_positions ?? '';
+    renderPresetSeg();
+    applyLimits(d);
+    setSectionState('risk', 'ready');
+  } catch (e) {
+    document.getElementById('risk-error-detail').textContent = String(e.message || e);
+    setSectionState('risk', 'error');
+    reportRefreshFailure('risk limits', e, 'risk-preview');
+    renderPresetSeg();
+  }
+}
+
+function renderAccountCard(s) {
+  const a = s.account;
+  document.getElementById('acct-label').textContent = a ? a.label : 'No account';
+  document.getElementById('acct-address').textContent = a ? a.main_address : '';
+  const mode = document.getElementById('acct-mode');
+  mode.textContent = a && a.mode === 'trade' ? 'Trade' : 'Watch';
+  mode.className = 'badge ' + (a && a.mode === 'trade' ? 'b-live' : 'b-mut');
+  document.getElementById('acct-equity').textContent = s.equity_usd != null ? fmtUsd(s.equity_usd) : '—';
+
+  const blockersEl = document.getElementById('acct-blockers');
+  const blockers = s.blockers || [];
+  blockersEl.innerHTML = blockers.map(b => `<div class="account-blocker">${esc(b)}</div>`).join('');
+
+  // A small, plain note — never the key's value, never more than "it's
+  // there". contracts/accounts/models.py: source="env" is the one case
+  // where the MAIN key (not a delegated agent key) is what's actually on
+  // this box — the legacy .env.local path every pre-onboarding deployment,
+  // including Julien's current live one, still uses. No blocker string
+  // says this (checked against the real services/accounts/summary.py:
+  // none of its four blockers mention a key at all) — source is the
+  // actual signal.
+  const note = document.getElementById('security-note');
+  if (a && a.source === 'env') {
+    note.textContent = 'Security: the key in .env.local should be an agent wallet (Hyperliquid app, More, API), ' +
+      'never the master key. An agent key can trade and can never withdraw.';
+    note.hidden = false;
+  } else {
+    note.hidden = true;
+  }
+  equity = Number(s.equity_usd ?? 0);
+}
+
+async function loadAccount() {
+  setSectionState('account', 'loading');
+  try {
+    const r = await fetch('/api/accounts/active/summary');
+    if (await handleAuthError(r)) { document.getElementById('account-loading').hidden = true; return; }
+    if (!r.ok) throw new Error('summary ' + r.status);
+    renderAccountCard(await r.json());
+    setSectionState('account', 'ready');
+  } catch (e) {
+    document.getElementById('account-error-detail').textContent = String(e.message || e);
+    setSectionState('account', 'error');
+    reportRefreshFailure('account summary', e, 'account-card');
+  }
+}
+
+
+(async function init() {
+  const session = await PathielSession.get();
+  // Nothing to manage yet — the first-run wizard on "/" is where that starts.
+  if (session.needs_onboarding) { location.href = '/'; return; }
+  await Promise.all([loadAccount(), loadRiskLimits()]);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,347 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+"""Gate tests for the risk panel (2026-08-29).
+
+Why this exists: the landing page counted 45 mentions of pnl and 25 of equity
+and ZERO of drawdown, fee drag, or win rate. It showed upside and activity and
+never once showed what the account could lose. These tests pin the numbers a
+person with money actually asks for, and — just as important — pin the honesty
+caveat, because a drawdown number that quietly counts a withdrawal as a loss is
+worse than no number at all.
+"""
+from __future__ import annotations
+
+import time
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import pathiel.dashboard as db
+
+
+def _hb(ts, equity):
+    return {"ts": ts, "event": "loop_heartbeat", "equity": equity,
+            "daily_pnl": 0.0, "open_positions": 0, "available": equity}
+
+
+@pytest.fixture
+def curve(monkeypatch):
+    """A rise to 200 then a fall to 140: a hand-checkable -30% drawdown.
+
+    The decline is deliberately gentle. _equity_curve_payload rejects any point
+    below 70% of the trailing median as a partial-dex degraded read, and needs
+    three consecutive such points before it believes a real crash. A fixture
+    that fell faster would be testing that filter, not the drawdown maths.
+    """
+    now = int(time.time() * 1000)
+    day = 86_400_000
+    pts = [(now - 9 * day, 100.0), (now - 8 * day, 150.0), (now - 7 * day, 200.0),
+           (now - 6 * day, 180.0), (now - 5 * day, 160.0), (now - 4 * day, 140.0)]
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [_hb(t, e) for t, e in pts])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config",
+                        lambda: {"max_daily_loss_usd": -100, "mode": "LIVE"})
+    return pts
+
+
+# ── the numbers ──────────────────────────────────────────────────────────────
+
+def test_drawdown_is_measured_from_the_peak_not_the_start(curve):
+    r = db._risk_payload()
+    assert r["peak_equity"] == 200.0
+    assert r["drawdown_pct"] == pytest.approx(-30.0, abs=0.01)
+
+
+def test_max_drawdown_walks_forward_and_never_goes_positive(curve):
+    r = db._risk_payload()
+    assert r["max_drawdown_pct"] == pytest.approx(-30.0, abs=0.01)
+    assert r["max_drawdown_pct"] <= 0
+
+
+def test_a_monotonically_rising_account_has_no_drawdown(monkeypatch):
+    now = int(time.time() * 1000)
+    monkeypatch.setattr(db, "_read_log_lines",
+                        lambda: [_hb(now - i * 86_400_000, 100.0 + (9 - i))
+                                 for i in range(9, -1, -1)])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config", lambda: {})
+    r = db._risk_payload()
+    assert r["drawdown_pct"] == 0.0 and r["max_drawdown_pct"] == 0.0
+
+
+def test_win_rate_and_fee_drag_come_from_graded_closes(monkeypatch, curve):
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [
+        {"pnl_pct": 10.0, "spot_pct": 1.0, "leverage": 10, "fees_pct": 0.5},
+        {"pnl_pct": -5.0, "spot_pct": -0.5, "leverage": 10, "fees_pct": 0.5},
+        {"pnl_pct": 2.0, "spot_pct": 0.2, "leverage": 10, "fees_pct": 0.5},
+    ])
+    r = db._risk_payload()
+    assert r["trades_graded"] == 3
+    assert r["win_rate"] == pytest.approx(2 / 3, abs=1e-4)
+    # gross |pnl| = 10 + 5 + 2 = 17; fees = 1.5 -> 8.82%
+    assert r["fee_drag_pct"] == pytest.approx(8.82, abs=0.02)
+
+
+def test_kill_switch_distance_is_zero_when_green_and_one_at_the_floor(monkeypatch, curve):
+    now = int(time.time() * 1000)
+
+    def _with_daily(pnl):
+        monkeypatch.setattr(db, "_read_log_lines", lambda: [
+            {"ts": now, "event": "loop_heartbeat", "equity": 100.0,
+             "daily_pnl": pnl, "open_positions": 0, "available": 100.0}])
+        return db._risk_payload()
+
+    assert _with_daily(5.0)["kill_used_frac"] == 0.0
+    assert _with_daily(-50.0)["kill_used_frac"] == pytest.approx(0.5)
+    # already past the floor clamps at 1.0 rather than reporting 250%
+    assert _with_daily(-250.0)["kill_used_frac"] == 1.0
+
+
+def test_empty_history_does_not_divide_by_zero(monkeypatch):
+    """The original point of this test was that no history must not raise. It
+    also asserted drawdown_pct == 0.0, which pinned the defect: an account with
+    nothing measured reported the same number as an account measured and found
+    flat. Unknown is None, the way win_rate has always been."""
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config", lambda: {})
+    r = db._risk_payload()
+    assert r["drawdown_pct"] is None and r["win_rate"] is None
+    assert r["max_drawdown_pct"] is None
+    assert r["drawdown_basis"] == "insufficient_history"
+
+
+def test_one_equity_sample_is_not_a_flat_account(monkeypatch):
+    """Measured 2026-09-02 on the live state: the curve held ONE point ($12.93)
+    and the panel reported 0.00% drawdown and 0.00% max drawdown while the
+    account held $12.94 against $117.38 of net deposits, down 89%. Every
+    drawdown formula returns exactly 0.0 over a single sample, and the page
+    rendered that as a green +0.00%."""
+    # One hour ago, not a fixed date: _risk_payload reads a 90-day window, and
+    # the original fixed 2026-09-01 stamp aged out of it on 2026-11-30.
+    hb = {"ts": int(time.time() * 1000) - 3_600_000, "event": "loop_heartbeat", "equity": 12.93}
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [hb])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config", lambda: {})
+    r = db._risk_payload()
+    assert r["points"] == 1
+    assert r["drawdown_pct"] is None and r["max_drawdown_pct"] is None
+    assert "not enough equity history" in r["drawdown_caveat"]
+    assert "unmeasured" in r["drawdown_caveat"]
+
+
+# ── the honesty caveat ───────────────────────────────────────────────────────
+
+def test_an_uncovered_window_still_admits_it_cannot_tell_the_difference(
+        curve, monkeypatch, tmp_path):
+    """When flows are not recorded across the window the panel must fall back to
+    raw equity AND say so, rather than quietly upgrading its own confidence."""
+    monkeypatch.setenv("PATHIEL_STATE_DIR", str(tmp_path))
+    r = db._risk_payload()
+    assert r["capital_flows_tracked"] is False
+    assert r["drawdown_basis"] == "equity"
+    assert "not necessarily a trading loss" in r["drawdown_caveat"]
+
+
+def test_a_covered_window_reports_a_flow_neutral_drawdown(curve, monkeypatch, tmp_path):
+    """With flows recorded across the whole window the drawdown is computed on
+    the NAV index, and the caveat goes away because it no longer applies."""
+    from pathiel.agents import capital_flows as cf
+    monkeypatch.setenv("PATHIEL_STATE_DIR", str(tmp_path))
+    cf.mark_recording_started(1)          # before the fixture's first point
+    cf.append_flows([{"ts": 2, "usd": 0.0, "kind": "deposit", "key": "k"}])
+    r = db._risk_payload()
+    assert r["capital_flows_tracked"] is True
+    assert r["drawdown_basis"] == "nav"
+    assert r["drawdown_caveat"] == ""
+
+
+def test_a_withdrawal_no_longer_reads_as_a_loss_on_the_panel(monkeypatch, tmp_path):
+    """End to end through the real payload: the exact case that was
+    mislabelled."""
+    from pathiel.agents import capital_flows as cf
+    monkeypatch.setenv("PATHIEL_STATE_DIR", str(tmp_path))
+    now = int(time.time() * 1000)
+    day = 86_400_000
+    vals = [(now - 5 * day, 200.0), (now - 4 * day, 190.0), (now - 3 * day, 180.0),
+            (now - 2 * day, 170.0), (now - day, 160.0)]
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [_hb(t, e) for t, e in vals])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config", lambda: {})
+    cf.mark_recording_started(now - 9 * day)
+    # every dollar of the decline was withdrawn, not lost
+    cf.append_flows([{"ts": t, "usd": -10.0, "kind": "withdraw", "key": f"w{i}"}
+                     for i, (t, _) in enumerate(vals[1:], 1)])
+    r = db._risk_payload()
+    assert r["drawdown_basis"] == "nav"
+    assert r["max_drawdown_pct"] == pytest.approx(0.0, abs=0.01), (
+        "a pure withdrawal is still being reported as a drawdown")
+
+
+# ── it reaches the page ──────────────────────────────────────────────────────
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    db.register_routes(app)
+    return TestClient(app)
+
+
+def test_risk_endpoint_serves(client, curve, monkeypatch):
+    # House-account routes became operator surface on 2026-09-04. This test is
+    # about payload shape, so it opts into single-operator mode rather than
+    # standing up a signed-in operator session.
+    monkeypatch.setenv("PATHIEL_PUBLIC_DASHBOARD", "1")
+    body = client.get("/api/dashboard/risk").json()
+    assert body["peak_equity"] == 200.0
+    assert set(body) >= {"drawdown_pct", "max_drawdown_pct", "win_rate",
+                         "fee_drag_pct", "kill_used_frac", "mode"}
+
+
+def test_the_desk_page_carries_no_off_switch_and_no_operator_token(client):
+    """2026-10-23 the Desk page kept a narrow off switch for the retired
+    auto-trader (POST /api/agent/config {mode: OFF}) behind an operator-token
+    popover. 2026-10-24 the operator asked for both leftovers gone: the bot
+    it switched off no longer exists, and the page has no token-gated action
+    left (local reads need no token). The endpoint itself stays gated,
+    see test_the_stop_endpoint_is_closed_to_remote_callers."""
+    from pathlib import Path
+    body = client.get("/").text
+    for leftover in ('id="stop-trading-btn"', "Operator token", 'id="token-pop"', 'id="status-pill"', "Offline"):
+        assert leftover not in body, f"leftover on the Desk page: {leftover}"
+    js = (Path(__file__).resolve().parents[1] / "pathiel" / "static" / "oil_desk.js").read_text()
+    assert "pathiel-op-token" not in js and "X-Operator-Token" not in js
+
+
+def test_the_stop_endpoint_is_closed_to_remote_callers(monkeypatch):
+    """POST /api/agent/config flips the live mode. Until 2026-10-25 a shared
+    PATHIEL_OPERATOR_TOKEN header opened it to any machine caller; the token
+    is gone (nothing used it), so off the operator's own box the route is
+    closed to everyone but a signed-in operator, whatever the environment
+    holds. Local mode is covered by tests/test_operator_auth.py."""
+    from services.auth import integration
+    for k in integration._DEPLOYMENT_MARKERS:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("PATHIEL_OPERATOR_TOKEN", "a-token-that-is-set")
+    from pathiel.server import app as real_app
+    remote = TestClient(real_app, client=("203.0.113.9", 4444))
+    body = {"mode": "OFF"}
+    assert remote.post("/api/agent/config", json=body).status_code == 401
+    assert remote.post("/api/agent/config", json=body,
+                       headers={"X-Operator-Token": "a-token-that-is-set"}).status_code == 401
+    monkeypatch.delenv("PATHIEL_OPERATOR_TOKEN", raising=False)
+    assert remote.post("/api/agent/config", json=body).status_code == 401
+
+
+def test_a_partial_dex_blip_does_not_invent_a_drawdown(monkeypatch):
+    """A HIP-3 fetch failure reports main-dex-only equity — a one-tick crater.
+    The drawdown must be computed over the FILTERED curve, or every blip would
+    print a terrifying and entirely fictional loss on the front page."""
+    now = int(time.time() * 1000)
+    day = 86_400_000
+    vals = [100.0, 150.0, 200.0, 20.0, 200.0, 190.0]   # 20.0 is the bad read
+    monkeypatch.setattr(db, "_read_log_lines",
+                        lambda: [_hb(now - (len(vals) - i) * day, v)
+                                 for i, v in enumerate(vals)])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config", lambda: {})
+    r = db._risk_payload()
+    assert r["max_drawdown_pct"] == pytest.approx(-5.0, abs=0.01), (
+        "the 20.0 degraded read leaked into the drawdown")
+
+
+# ── the structural dust floor ────────────────────────────────────────────────
+
+def test_the_executor_refuses_to_trade_a_dust_account():
+    """`mode: LIVE` against $0.03 was not a safe state just because the loop
+    happened to be stopped — a restart would have fired orders HL rejects
+    under its ~$10 minimum. The floor moved from executor.py to
+    pathiel.agents.bracket 2026-10-23 (wave 2); the dashboard's risk panel
+    still reads it through the same name."""
+    from pathiel.agents.bracket import (MIN_TRADABLE_EQUITY_USD,
+                                        min_tradable_equity)
+    assert min_tradable_equity({}) == MIN_TRADABLE_EQUITY_USD
+    assert MIN_TRADABLE_EQUITY_USD >= 10.0, (
+        "the floor has to clear HL's own minimum order size or it does nothing")
+
+
+def test_a_bad_floor_value_falls_back_instead_of_unlocking_trading():
+    """A typo in a config file must never silently disable the guard."""
+    from pathiel.agents.bracket import (MIN_TRADABLE_EQUITY_USD as M,
+                                        min_tradable_equity)
+    assert min_tradable_equity({"min_tradable_equity_usd": "oops"}) == M
+    assert min_tradable_equity({"min_tradable_equity_usd": None}) == M
+    assert min_tradable_equity({"min_tradable_equity_usd": -1}) == M
+    # a deliberate, valid override still works
+    assert min_tradable_equity({"min_tradable_equity_usd": 5}) == 5.0
+
+
+def test_the_panel_reports_blocked_rather_than_a_green_live_badge(monkeypatch, curve):
+    """A LIVE badge over an account that cannot place a trade is exactly the
+    flattering misreport this panel exists to stop."""
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [
+        {"ts": 1, "event": "loop_heartbeat", "equity": 0.03, "daily_pnl": 0.0,
+         "open_positions": 0, "available": 0.03}])
+    # can_trade now means "an ENABLED book can place an order at this equity"
+    # (services/risk); enable one so the test measures equity, not config.
+    monkeypatch.setattr(db, "read_agent_config",
+                        lambda: {"mode": "LIVE", "xs_reversal": {"enabled": True}})
+    r = db._risk_payload()
+    assert r["mode"] == "LIVE"
+    assert r["can_trade"] is False
+    assert r["min_tradable_equity"] >= 10.0
+
+
+def test_a_funded_account_reads_tradable(monkeypatch):
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [
+        {"ts": 1, "event": "loop_heartbeat", "equity": 500.0, "daily_pnl": 0.0,
+         "open_positions": 0, "available": 500.0}])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config",
+                        lambda: {"mode": "LIVE", "xs_reversal": {"enabled": True}})
+    assert db._risk_payload()["can_trade"] is True
+
+
+def test_below_the_floor_means_nothing_can_trade(monkeypatch):
+    """Money alone does not trade: under the derived equity floor the panel
+    says so. There is no "book off" state any more (the strategy books are
+    retired, 2026-10-23) — the one entry path left (main-engine / MCP-
+    submitted, services.risk.books.main_engine_spec) is always enabled, so
+    the only way to be unable to trade is not having enough equity."""
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [
+        {"ts": 1, "event": "loop_heartbeat", "equity": 1.0, "daily_pnl": 0.0,
+         "open_positions": 0, "available": 1.0}])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config", lambda: {"mode": "LIVE"})
+    r = db._risk_payload()
+    assert r["can_trade"] is False
+    assert r["min_tradable_equity"] >= 10.0
+
+
+def test_above_the_floor_means_it_can_trade(monkeypatch):
+    """The regression this file would otherwise miss: all_book_specs()
+    returning `[]` (instead of the one-item main_engine roster) makes
+    derive_limits report can_trade=False unconditionally, even on a
+    well-funded account — see services/risk/books.py's module docstring."""
+    monkeypatch.setattr(db, "_read_log_lines", lambda: [
+        {"ts": 1, "event": "loop_heartbeat", "equity": 500.0, "daily_pnl": 0.0,
+         "open_positions": 0, "available": 500.0}])
+    monkeypatch.setattr(db, "_closed_trades_payload", lambda limit=20: [])
+    monkeypatch.setattr(db, "read_agent_config", lambda: {"mode": "LIVE"})
+    r = db._risk_payload()
+    assert r["can_trade"] is True
+
+
+# ── a degraded feed is not a quiet market ────────────────────────────────────
+#
+# 2026-10-23 (wave 2): the scanner (pathiel.agents.perception) that fed this
+# section is retired with the rest of the autonomous engine. _feed_health()
+# is now a static stub (trustworthy: None, reads as "ok" everywhere this is
+# consumed) — there is no scan integrity left to be degraded, so there is
+# nothing left here to test.
+
+def test_feed_health_reaches_the_risk_payload(monkeypatch, curve):
+    feed = db._risk_payload()["feed"]
+    assert feed["trustworthy"] is None
+
+

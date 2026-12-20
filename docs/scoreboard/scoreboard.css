@@ -1,0 +1,404 @@
+/* 📡 Signals → https://194-242-56-10.sslip.io/m/gh */
+/* scoreboard.css: pathiel research pool public scoreboard.
+ *
+ * Same design language as site/index.html: a near-monochrome bone/ink
+ * palette, one muted accent, plain sans headings, mono numbers (tabular
+ * figures matter here, since these are graded results). Static page, no
+ * build step, no framework, no web fonts, no outside requests. Phone width:
+ * 16px side gutter, tables scroll inside their own wrapper so the page
+ * itself never scrolls sideways. Motion stops under prefers-reduced-motion
+ * (there is none to stop beyond link/row hover transitions, which that
+ * media query also disables).
+ */
+
+:root {
+  --bg: #f6f3ee;
+  --surface: #fffdf9;
+  --fg: #16140f;
+  --soft: #55504a;
+  --faint: #8c8579;
+  --line: rgba(22, 20, 15, 0.14);
+  --line-soft: rgba(22, 20, 15, 0.07);
+  --accent: #6e5329;
+  --accent-soft: rgba(110, 83, 41, 0.1);
+  --up: #3f6b4a;
+  --up-bg: rgba(63, 107, 74, 0.1);
+  --down: #8a3a3a;
+  --down-bg: rgba(138, 58, 58, 0.1);
+  --violet: #5d5a86;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121009;
+    --surface: #181511;
+    --fg: #f2eee4;
+    --soft: #b9b2a4;
+    --faint: #726c60;
+    --line: rgba(242, 238, 228, 0.16);
+    --line-soft: rgba(242, 238, 228, 0.08);
+    --accent: #c9a461;
+    --accent-soft: rgba(201, 164, 97, 0.14);
+    --up: #7aab86;
+    --up-bg: rgba(122, 171, 134, 0.14);
+    --down: #c98a8a;
+    --down-bg: rgba(201, 138, 138, 0.14);
+    --violet: #a7a3d6;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background-color: var(--bg);
+}
+
+body {
+  margin: 0;
+  color: var(--fg);
+  font: 16px/1.6 var(--sans);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  text-decoration-color: var(--accent);
+}
+
+a:focus-visible,
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  color: var(--fg);
+}
+
+p {
+  margin: 0 0 12px;
+  color: var(--soft);
+  max-width: 68ch;
+}
+
+.wrap {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* ── top bar ───────────────────────────────────────────────────────────── */
+
+.topbar {
+  border-bottom: 1px solid var(--line);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 56px;
+}
+
+.word {
+  font: 700 16px var(--sans);
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  color: var(--fg);
+}
+
+.tag {
+  font: 13px var(--mono);
+  color: var(--faint);
+}
+
+.gh {
+  margin-left: auto;
+  font: 500 14px var(--sans);
+  color: var(--soft);
+  text-decoration: none;
+}
+
+.gh:hover {
+  color: var(--fg);
+}
+
+/* ── intro ─────────────────────────────────────────────────────────────── */
+
+.intro {
+  padding: 40px 0 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.eyebrow {
+  margin: 0 0 14px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-weight: 700;
+  font-size: clamp(1.9rem, 4.6vw, 2.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  max-width: 62ch;
+  font-size: 16px;
+}
+
+.rules {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  max-width: 62ch;
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.rules li {
+  margin-bottom: 6px;
+}
+
+.join {
+  font-size: 14px;
+  color: var(--faint);
+  max-width: 62ch;
+}
+
+/* ── rendered app ──────────────────────────────────────────────────────── */
+
+#app {
+  padding: 28px 0 8px;
+}
+
+#app h2 {
+  margin: 32px 0 10px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+#app > p {
+  color: var(--soft);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+#app ul {
+  margin: 0 0 18px;
+  padding-left: 18px;
+}
+
+#app li {
+  margin-bottom: 2px;
+  color: var(--soft);
+}
+
+.noscript {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+}
+
+/* ── count tiles: a spec strip ─────────────────────────────────────────── */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0;
+  margin: 0 0 18px;
+  border: 1px solid var(--line);
+}
+
+.tile {
+  padding: 14px 16px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin: 0 -1px -1px 0;
+}
+
+.tile p:first-child {
+  margin: 0;
+  font: 700 22px/1.2 var(--mono);
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.tile p:last-child {
+  margin: 4px 0 0;
+  font: 500 10.5px/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--faint);
+}
+
+/* ── tables: always inside a horizontally scrollable wrapper ─────────────── */
+
+.table-wrap {
+  overflow-x: auto;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 720px;
+  font: 12.5px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+caption {
+  text-align: left;
+  padding: 10px 14px;
+  font: 600 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+  border-bottom: 1px solid var(--line);
+}
+
+th,
+td {
+  padding: 9px 12px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+th {
+  white-space: normal;
+  vertical-align: bottom;
+  font: 600 10px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+td {
+  color: var(--soft);
+}
+
+td:first-child {
+  color: var(--fg);
+  font-weight: 600;
+  white-space: normal;
+  min-width: 150px;
+}
+
+td.up {
+  color: var(--up);
+}
+
+td.dn {
+  color: var(--down);
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* ── badges and label chips ───────────────────────────────────────────── */
+
+.badge,
+.chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 2px;
+  font: 700 10px/1.6 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  color: var(--faint);
+  background: var(--line-soft);
+}
+
+.badge {
+  margin-left: 8px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.chip-edge {
+  color: var(--up);
+  background: var(--up-bg);
+}
+
+.chip-leak {
+  color: var(--down);
+  background: var(--down-bg);
+}
+
+.chip-lean-up {
+  color: var(--up);
+  background: var(--up-bg);
+}
+
+.chip-lean-down {
+  color: var(--down);
+  background: var(--down-bg);
+}
+
+.chip-fluke {
+  color: var(--violet);
+  background: var(--accent-soft);
+}
+
+.chip-noise {
+  color: var(--faint);
+}
+
+/* ── footer ────────────────────────────────────────────────────────────── */
+
+footer {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 18px 0;
+  color: var(--faint);
+  font: 13px var(--mono);
+}
+
+.status .r {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

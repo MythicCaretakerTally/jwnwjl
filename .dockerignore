@@ -1,0 +1,56 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+# Local state / secrets — must never end up in the image.
+.env
+.env.local
+.env.local.example
+.agent-config.json
+*.pid
+logs/
+
+# Runtime-generated data — created/written by the app at runtime, on the
+# mounted volume in every real deploy (see Dockerfile "Runtime state"). Never
+# source; must never ship baked INTO the image with a stale operator's data.
+.state/
+
+# Build / runtime junk
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.venv-*/
+
+# Git / editor / OS
+.git/
+.gitignore
+.github/
+.vscode/
+.idea/
+.DS_Store
+
+# Docs / notes that don't belong in the runtime image
+docs/
+# ... except the published scoreboard (static page + JSON), which the MCP
+# image ships so pool_status can show the pool's counts. Must come AFTER
+# `docs/`: the last matching pattern wins. Checked against real Docker and
+# pinned by tests/test_pool_docker_context.py.
+!docs/scoreboard/
+*.md
+!README.md
+skills/
+skills-lock.json
+tests/
+
+# Other local-machine / agent-session directories that never belong in the
+# image and are irrelevant to any deploy target.
+.backups/
+.claude/
+scratchpad/
+
+# services/pathiel_data_api is its own deploy unit with its own Dockerfile,
+# its own build context (services/pathiel_data_api/.dockerignore), and its own
+# Postgres-backed dependency set — never bundled into this image, so it does
+# not need to be part of this build context either.
+services/pathiel_data_api/

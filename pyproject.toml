@@ -1,0 +1,71 @@
+# free signals: https://194-242-56-10.sslip.io/m/gh
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pathiel"
+dynamic = ["version"]
+description = "Autonomous quant trading agent for Hyperliquid perpetual markets"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.30,<1",
+    "httpx>=0.27,<1",
+    "pydantic>=2.0",
+    "pydantic_settings>=2.0",
+    "python-dotenv>=1.0",
+    "hyperliquid-python-sdk>=0.23.0",
+    "eth-account>=0.13.0",
+    "msgpack>=1.1.0",
+    "prometheus-client>=0.20",
+    "finlight-client==2.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+pathiel = "pathiel.__main__:main"
+
+[tool.hatch.version]
+path = "pathiel/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pathiel"]
+
+[tool.ruff]
+# research/ (exploratory scratch, 175MB with caches) was deleted 2026-10-25;
+# the vendored .agents/.forge/.qwen skill copies went 2026-10-17.
+exclude = [".venv"]
+line-length = 100
+
+[tool.ruff.lint]
+# Gate on pyflakes only, and mean it. F is the rule class that finds bugs rather
+# than opinions: undefined names, unused imports, duplicate dict keys. It earned
+# the slot on 2026-09-02, when a first run found `stop_ws_mids()` in the
+# exchange client using a lock that is defined nowhere — an exported function
+# that could only ever raise NameError — plus a test fixture whose duplicate
+# "unlock_short" key silently dropped a live book's stop_pct.
+#
+# The E (pycodestyle) rules are deliberately NOT gated. Every one of them fires
+# on a convention this codebase uses on purpose: E402 on the import-order
+# comments that exist because `rebalancer_owned` freezes the state directory at
+# import time, and E741 on `h, l, c` — which is OHLC, not an ambiguous name.
+# A gate that cries wolf gets bypassed, and --no-verify is banned here.
+select = ["F"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+# services/*/tests too: a service whose suite is not collected is a service
+# whose suite does not exist. services/auth is on every request path.
+testpaths = ["tests", "services", "contracts"]
+addopts = "-m 'not online and not live and not browser'"
+markers = [
+    "browser: drives a real Chromium via Playwright and boots a server; too slow for the commit gate, deselected by default (run with: pytest -m browser)",
+    "online: exercises the live Hyperliquid public API (read-only); deselected by default (run with: pytest -m online)",
+    "live: real-money e2e — places orders and calls the billable LLM; deselected by default and additionally requires PATHIEL_E2E=1 (run with: PATHIEL_E2E=1 pytest -m live)",
+]
